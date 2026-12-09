@@ -140,14 +140,22 @@ int main(int argc,char** argv) {
     std::array<float,8> pots{{(8-.4f)/14,.5f,0,.5f,.8f,1,0,0}}; pepper.setPots(pots);
     MidiInput input; unsigned int sample=0;
     auto render=[&](unsigned int frames,unsigned int clocksEvery=0) {
+        float peak=0;
         for(unsigned int n=0;n<frames;++n,++sample) {
             if(clocksEvery && n%clocksEvery==0) input.process(0xf8,pepper);
             if(sample%2==0) pepper.processControls();
             float in[]={0,0},out[2]; pepper.process(in,out);
             assert(std::isfinite(out[0]) && std::isfinite(out[1]));
+            peak=std::fmax(peak,std::fmax(std::abs(out[0]),std::abs(out[1])));
         }
+        return peak;
     };
     render(44100*4); assert(std::abs(pepper.tempoBpm()-120)<.2f && pepper.drums().triggerCounts()[0]>0);
+    const auto internalCount=pepper.drums().triggerCounts();
+    pepper.pressButton(1);
+    assert(render(44100)>.01f && pepper.drums().triggerCounts()[0]>internalCount[0]);
+    assert(pepper.cvOutputs()[1]==0 && !pepper.sequencerLed());
+    pepper.pressButton(1);
     input.process(0xfa,pepper); render(2,1225); assert(pepper.drums().currentStep()==0);
     render(44100,1225); assert(pepper.externalMidiClock() && std::abs(pepper.tempoBpm()-90)<.01f);
     pots[0]=0; pepper.setPots(pots); render(44100,1225); assert(std::abs(pepper.tempoBpm()-90)<.01f);
@@ -158,7 +166,9 @@ int main(int argc,char** argv) {
     count=pepper.drums().triggerCounts(); step=pepper.drums().currentStep(); render(44100);
     assert(pepper.drums().triggerCounts()==count && pepper.drums().currentStep()==step);
     pepper.pressButton(1); pepper.pressButton(3); assert(pepper.drums().currentPattern()==1);
-    render(44100,1225); assert(pepper.drums().triggerCounts()==count);
+    assert(render(44100,1225)>.01f && pepper.drums().triggerCounts()[0]>count[0]);
+    assert(pepper.cvOutputs()[1]==0 && !pepper.sequencerLed());
+    count=pepper.drums().triggerCounts();
     pepper.pressButton(1); render(44100,1225); assert(pepper.drums().triggerCounts()[0]>count[0]);
     for(uint8_t byte : {0xf2,14,0}) input.process(byte,pepper);
     render(2,1225); assert(pepper.drums().currentStep()==14);

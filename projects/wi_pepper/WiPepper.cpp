@@ -62,7 +62,6 @@ void WiPepper::pressButton(unsigned int button)
         sequencer.pauseMidiClockPlayback();
     } else if(program_ == PgmSequencer) {
         if(button == 1) {
-            sequencer.silenceDrums();
             stopMidiNotes();
             directMidiMode_ = !directMidiMode_;
             directPitch_ = 0;
@@ -71,7 +70,7 @@ void WiPepper::pressButton(unsigned int button)
             stepCountdown_ = priorityCountdown_ = syncCountdown_ = 0;
             sequencerButton_ = sequencerLed_ = false;
             sequencer.setButton(false);
-            sequencer.pauseMidiClockPlayback();
+            sequencer.pauseSequencePlayback();
             if(directMidiMode_ && !externalMidiClock() && midiOutput_) midiOutput_(0xFC);
         } else if(button == 2) {
             sequencer.freezeSequenceChanged(!sequencer.sequenceFrozen());
@@ -123,7 +122,7 @@ void WiPepper::midiPitchBend(unsigned int value, unsigned int channel)
 void WiPepper::midiRealtime(uint8_t byte)
 {
     const bool wasExternal = externalMidiClock();
-    sequencer.midiRealtime(byte, program_ == PgmSequencer && !directMidiMode_);
+    sequencer.midiRealtime(byte, program_ == PgmSequencer);
     if(program_ == PgmSequencer && !directMidiMode_ &&
        (byte == 0xFA || byte == 0xFC || (!wasExternal && externalMidiClock()))) {
         stopSequenceMidiNote();
@@ -187,7 +186,12 @@ void WiPepper::processControls()
 {
     sequencer.advanceClockTime();
     if(program_ != PgmSequencer) return;
+    // Keep the internal drum tempo adjustable in direct MIDI mode.
+    speedSmoothed_ += 0.0001f * (pots_[0] - speedSmoothed_);
+    const float stepPeriod = 1.0f / (0.4f + 14.0f * speedSmoothed_);
+    sequencer.setPeriod(stepPeriod);
     if(directMidiMode_) {
+        sequencer.process(false);
         cvOutputs_[0] = directPitch_;
         cvOutputs_[1] = directTriggerCountdown_ > 0;
         cvOutputs_[2] = cvOutputs_[3] = 0;
@@ -197,10 +201,6 @@ void WiPepper::processControls()
     }
     if(sequenceMidiCountdown_ > 0 && --sequenceMidiCountdown_ == 0)
         stopSequenceMidiNote();
-    // Match PgmSequencer's analog-rate smoothing and control mapping.
-    speedSmoothed_ += 0.0001f * (pots_[0] - speedSmoothed_);
-    const float stepPeriod = 1.0f / (0.4f + 14.0f * speedSmoothed_);
-    sequencer.setPeriod(stepPeriod);
     sequencer.setButton(sequencerButton_);
     sequencerButton_ = false;
     sequencer.setRandomSequence(pots_[2] > 0.5f);
@@ -233,6 +233,6 @@ void WiPepper::process(const float* in, float* out)
         resonator.process(in[0], out[0], out[1]);
     else if(program_ == PgmJuno)
         juno.process(out[0], out[1]);
-    else if(program_ == PgmSequencer && !directMidiMode_)
+    else if(program_ == PgmSequencer)
         sequencer.processAudio(in[0], out[0], out[1]);
 }

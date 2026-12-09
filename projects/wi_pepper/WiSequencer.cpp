@@ -20,8 +20,8 @@ void WiSequencer::init(float fs, std::function<void(float)> ledCb, std::function
     button_ = prevButton_ = false;
     resyncRequested_ = false;
     externalMidiClock_ = midiTransportRunning_ = false;
-    clockMeasurementValid_ = positionPending_ = false;
-    pendingClockTicks_ = clocksUntilStep_ = 0;
+    clockMeasurementValid_ = positionPending_ = sequenceStepActive_ = false;
+    pendingClockTicks_ = drumOnlyClockTicks_ = clocksUntilStep_ = 0;
     nextStepPosition_ = clockMeasurementTicks_ = 0;
     clockSamples_ = clockMeasurementStart_ = 0;
     externalStepPeriod_ = 0.125f;
@@ -52,7 +52,7 @@ void WiSequencer::init(float fs, std::function<void(float)> ledCb, std::function
     freezeSequence_ = false;
 }
 
-void WiSequencer::process()
+void WiSequencer::process(bool playSequence)
 {
     if(!fs_)
         return;
@@ -64,53 +64,41 @@ void WiSequencer::process()
         if (midiClockPhase_ >= midiClockSamplesPerTick_)
         {
             midiClockPhase_ -= midiClockSamplesPerTick_;
-            midiByteCb_(0xF8);   // send MIDI clock (0xF8)
+            if(playSequence) midiByteCb_(0xF8);
         }
     }
 
-    if (!ledCb_) {
-        return;
-    }
-
-    if (!priorityLedCb_) {
-        return;
-    }
-
-    if(button_ && button_ != prevButton_)
-    {
-        //assignMode_ = !assignMode_;
-        resyncRequested_ = true;
-        if(assignMode_)
-            priorityLedCb_(1);
-        else {
-            priorityLedCb_(0.5f);
-            assignedSequence_ = false;
-            includeFractionOfDefaultSequence(0.5f);
+    playSequence = playSequence && ledCb_ && priorityLedCb_ && numNotes_ > 0;
+    if(playSequence) {
+        if(button_ && button_ != prevButton_)
+        {
+            //assignMode_ = !assignMode_;
+            resyncRequested_ = true;
+            if(assignMode_)
+                priorityLedCb_(1);
+            else {
+                priorityLedCb_(0.5f);
+                assignedSequence_ = false;
+                includeFractionOfDefaultSequence(0.5f);
+            }
         }
-    }
-    prevButton_ = button_;
-
-    if (numNotes_ == 0) {
-        return;
+        prevButton_ = button_;
+        if(assignCountdown_ > 0) --assignCountdown_;
     }
 
-    if (assignCountdown_ > 0)
-        assignCountdown_--;
-
-    // if (freezeChangeCountdown_ > 0)
-    //     freezeChangeCountdown_--;
-
+    bool stepped = false;
+    bool playSequenceStep = playSequence;
     if (externalMidiClock_) {
-        bool stepped = false;
         if(midiTransportRunning_ && pendingClockTicks_ > 0) {
             --pendingClockTicks_;
+            if(drumOnlyClockTicks_ > 0) {
+                --drumOnlyClockTicks_;
+                playSequenceStep = false;
+            }
             if(clocksUntilStep_ == 0) {
                 clocksUntilStep_ = 6; // MIDI Clock is 24 PPQN; steps are sixteenths.
                 samplesPerStep_ = std::max(1, static_cast<int>(std::lround(externalStepPeriod_ * fs_)));
                 stepCountdown_ = samplesPerStep_;
-                currentStep_ = getNextStep();
-                drums_.advanceStep();
-                ledCb_(0.01);
                 stepped = true;
             }
             --clocksUntilStep_;
@@ -118,7 +106,7 @@ void WiSequencer::process()
         // Keep probabilistic substeps between incoming step boundaries, using
         // the measured tempo. Never free-run into another step without a clock.
         if(midiTransportRunning_ && !stepped && stepCountdown_ > 0) {
-            produceSubsteps();
+            if(playSequence && sequenceStepActive_) produceSubsteps();
             --stepCountdown_;
         }
     } else {
@@ -127,15 +115,22 @@ void WiSequencer::process()
             newSamplesPerStep = 1;
         samplesPerStep_ = newSamplesPerStep;
 
-        produceSubsteps();
+        if(playSequence && sequenceStepActive_) produceSubsteps();
 
         if(--stepCountdown_ <= 0)
         {
             stepCountdown_ = samplesPerStep_;
+            stepped = true;
+        }
+    }
+
+    if(stepped) {
+        drums_.advanceStep();
+        sequenceStepActive_ = playSequenceStep;
+        if(playSequenceStep) {
             currentStep_ = getNextStep();
-            drums_.advanceStep();
             ledCb_(0.01);
-            if (resyncRequested_ && midiByteCb_) {
+            if (!externalMidiClock_ && resyncRequested_ && midiByteCb_) {
                 midiByteCb_(0xFC);
                 midiByteCb_(0xFA);
                 midiClockPhase_ = 0;
@@ -148,7 +143,7 @@ void WiSequencer::process()
         }
     }
 
-    currentNote_ = notes_[currentStep_].note;
+    if(playSequence) currentNote_ = notes_[currentStep_].note;
 }
 
 void WiSequencer::useExternalMidiClock()
@@ -158,7 +153,7 @@ void WiSequencer::useExternalMidiClock()
     midiTransportRunning_ = true; // Also accept sources sending clock without Start.
     resyncRequested_ = false;
     stepCountdown_ = 0;
-    clocksUntilStep_ = pendingClockTicks_ = 0;
+    clocksUntilStep_ = pendingClockTicks_ = drumOnlyClockTicks_ = 0;
     nextStepPosition_ = 0;
     positionPending_ = true;
     drums_.seekStep(0);
@@ -177,7 +172,7 @@ void WiSequencer::midiRealtime(uint8_t byte, bool playbackEnabled)
         clockMeasurementValid_ = false;
     } else if(byte == 0xFC) {
         midiTransportRunning_ = false;
-        pendingClockTicks_ = 0;
+        pendingClockTicks_ = drumOnlyClockTicks_ = 0;
         stepCountdown_ = 0;
         clockMeasurementValid_ = false;
     } else {
@@ -198,7 +193,7 @@ void WiSequencer::midiRealtime(uint8_t byte, bool playbackEnabled)
         }
         if(midiTransportRunning_ && playbackEnabled) {
             if(pendingClockTicks_ < 1024) ++pendingClockTicks_;
-        } else pendingClockTicks_ = 0;
+        } else pendingClockTicks_ = drumOnlyClockTicks_ = 0;
     }
 }
 
@@ -209,14 +204,21 @@ void WiSequencer::midiSongPosition(unsigned int position)
     nextStepPosition_ = position;
     drums_.seekStep(position);
     positionPending_ = true;
-    pendingClockTicks_ = clocksUntilStep_ = 0;
+    pendingClockTicks_ = drumOnlyClockTicks_ = clocksUntilStep_ = 0;
     stepCountdown_ = 0;
 }
 
 void WiSequencer::pauseMidiClockPlayback()
 {
-    pendingClockTicks_ = 0;
+    pendingClockTicks_ = drumOnlyClockTicks_ = 0;
     if(externalMidiClock_) stepCountdown_ = 0;
+}
+
+void WiSequencer::pauseSequencePlayback()
+{
+    sequenceStepActive_ = false;
+    // Pulses already buffered at a mode change can advance only the drums.
+    drumOnlyClockTicks_ = pendingClockTicks_;
 }
 
 void WiSequencer::processAudio(float input, float& left, float& right)

@@ -18,12 +18,13 @@ class WiSequencer
 {
 public:
     WiSequencer();
-    void process();
+    void process(bool playSequence = true);
     void init(float fs, std::function<void(float)> = nullptr, std::function<void(float)> = nullptr, std::function<void(float)> = nullptr, std::function<void(uint8_t)> = nullptr);
     void advanceClockTime() { ++clockSamples_; }
     void midiRealtime(uint8_t byte, bool playbackEnabled = true);
     void midiSongPosition(unsigned int position);
     void pauseMidiClockPlayback();
+    void pauseSequencePlayback();
     bool externalMidiClock() const { return externalMidiClock_; }
     float stepPeriod() const { return externalMidiClock_ ? externalStepPeriod_ : period_; }
     bool setupAudio(float rate) { return drums_.setup(rate); }
@@ -80,7 +81,9 @@ private:
     bool midiTransportRunning_ = false;
     bool clockMeasurementValid_ = false;
     bool positionPending_ = false;
+    bool sequenceStepActive_ = false;
     unsigned int pendingClockTicks_ = 0, clocksUntilStep_ = 0;
+    unsigned int drumOnlyClockTicks_ = 0;
     unsigned int nextStepPosition_ = 0, clockMeasurementTicks_ = 0;
     uint64_t clockSamples_ = 0, clockMeasurementStart_ = 0;
     float externalStepPeriod_ = 0.125f; // Initial estimate: a sixteenth at 120 BPM.

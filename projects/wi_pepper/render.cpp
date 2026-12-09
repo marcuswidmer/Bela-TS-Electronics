@@ -30,6 +30,7 @@ void readMidi()
     // bytes before channel data so interleaved clock never corrupts a note.
     for(unsigned int i = 0; i < 1000; ++i) {
         const int byte = midi.getInput();
+        
         if(byte < 0) break;
         midiInput.process(static_cast<uint8_t>(byte), wiPepper);
     }

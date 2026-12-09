@@ -34,10 +34,10 @@ wins, and pitch remains after key release. Note Off and velocity-zero Note On
 do not trigger. Incoming Note On and Note Off messages are also duplicated to
 the computer, preserving pitch, velocity (including release velocity), and
 channel; velocity-zero Note On is forwarded unchanged. CV2–3 stay zero.
-Sequencing and outgoing MIDI Clock pause in
-this mode; entering sends MIDI Stop when using the internal clock.
-Toggling back resumes the saved sequence.
-Program changes reset direct mode to off. Pots have no effect in direct mode.
+The drums keep playing while the melodic sequence and outgoing MIDI Clock
+pause. Entering sends MIDI Stop when using the internal clock. Toggling back
+resumes the saved sequence on the next drum step. Speed, drum volume, and
+drum filter work in direct mode. Program changes reset direct mode to off.
 The third button (index 2) toggles sequence freeze; LED 4 stays lit while locked.
 Playback, gates and MIDI Clock continue, but MIDI note assignment and pattern,
 variation changes are blocked. Speed, assigned-sequence substep division and
@@ -109,10 +109,10 @@ without corrupting the other MIDI messages.
 
 External clock and transport are not echoed to the computer. Once selected,
 external clock remains selected until the project restarts; missing clock
-holds the sequence rather than silently switching to the speed pot. Direct
-mode and other programs pause sequence playback and discard incoming playback
-ticks, while still receiving transport and measuring tempo. They do not replay
-a clock backlog on return. Restart Live's transport to realign to step zero.
+holds the sequence rather than silently switching to the speed pot. In direct
+mode, incoming clock ticks drive the drums. Other programs discard playback
+ticks while still receiving transport and measuring tempo. Restart Live's
+transport to realign to step zero.
 
 See [Ableton's MIDI sync guide](https://help.ableton.com/hc/en-us/articles/209071149-Synchronizing-Live-via-MIDI)
 for the output Sync setting and MIDI Clock Type options. Physical MIDI latency
@@ -201,12 +201,11 @@ palettes cannot reinterpret sample positions or require disk I/O.
 Each voice has four preallocated overlapping playback slots. Rendering and
 pattern changes allocate no memory; output has headroom and a bounded limiter.
 
-Buttons 0–2 retain program selection, direct MIDI/CV mode and sequence freeze.
-Direct mode pauses and silences drum playback. Freeze applies to the melodic
-sequence, so Button 3 can still change drums. MIDI Start restarts the one-bar loop on
-the next clock, Stop pauses new notes and lets tails finish, Continue resumes,
-and Song Position Pointer seeks modulo the selected bar length (16 or 12 steps). Missing external clock holds the
-pattern immediately without falling back to internal tempo.
+Button 3 changes drum patterns in direct MIDI/CV mode and while the melodic
+sequence is frozen. MIDI Start restarts the one-bar loop on the next clock,
+Stop pauses new hits and lets tails finish, Continue resumes, and Song Position
+Pointer seeks modulo the selected bar length (16 or 12 steps). Missing external
+clock holds the pattern immediately without falling back to internal tempo.
 
 In the simulator, open the page in **Chrome** and click **Start drums**. This
 enables browser audio, sets approximately 120 BPM, raises drum volume and opens
